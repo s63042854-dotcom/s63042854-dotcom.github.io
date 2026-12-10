@@ -502,6 +502,18 @@
     footer .legal button{padding:6px 2px}
     #langs button,.seg button{padding-left:12px;padding-right:12px}
   }
+  /* world / local scope switch */
+  .scope-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 22px}
+  .scope-seg{display:inline-flex;padding:3px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
+  .scope-seg button{appearance:none;border:0;background:transparent;color:var(--ink-2);font:inherit;font-size:12.5px;
+    font-weight:700;letter-spacing:.02em;padding:9px 18px;border-radius:999px;cursor:pointer;transition:all .18s;min-height:40px}
+  .scope-seg button:hover{color:var(--ink)}
+  .scope-seg button[aria-pressed="true"]{background:var(--gold);color:#151104}
+  .scope-hint{font-size:12px;color:var(--muted)}
+  .gapcard{grid-column:1/-1;border:1px solid rgba(201,162,39,.35);background:rgba(201,162,39,.05)}
+  .gapcard .v{color:var(--gold-lt)}
+  .gaprow{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;color:var(--ink-2);
+    padding:7px 0;border-top:1px solid var(--line)}
 </style>
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7915631449697284" crossorigin="anonymous"></script>
 </head>
@@ -602,7 +614,15 @@
         <h2 data-i18n="gl_title">Global refined products — per tonne</h2>
         <p data-i18n="gl_sub">Separate from the Iraqi board: these are international reference prices in US dollars per tonne. Iraq's regulated prices are shown above and are not mixed into these figures.</p>
       </div>
+      <div class="scope-row rv">
+        <div class="scope-seg" role="group" aria-label="World / Local">
+          <button type="button" class="sc-btn" data-scope="world" aria-pressed="true">عالمي · World</button>
+          <button type="button" class="sc-btn" data-scope="local" aria-pressed="false">محلي · Iraq</button>
+        </div>
+        <span class="scope-hint" data-i18n="scope_hint">اختر النطاق: الأسعار العالمية بالدولار، أو أسعار العراق بالدينار.</span>
+      </div>
       <div class="metal-grid rv" id="intlGrid"></div>
+      <div class="metal-grid rv" id="localGrid" hidden></div>
       <div class="note rv">
         <span aria-hidden="true">ⓘ</span>
         <p data-i18n="intl_note">Brent spot is a real published price, read on the date shown. Barrels convert to tonnes at 7.33 bbl per tonne. Refined products convert from gallons per tonne at standard density: diesel 0.845, petrol 0.745 kg per litre.</p>
@@ -1876,6 +1896,61 @@ window.TA_ADS = { enabled:false, client:"ca-pub-7915631449697284", slot:"" };
       '</article>';
     $("#snapDate").textContent=db.prices.verified||"";
     $("#statVerified").textContent=(db.prices.verified||"").slice(5).replace("-","/");
+    renderLocalGrid();
+    applyScope();
+  }
+
+  /* ---------- world / local scope ---------- */
+  var SCOPE="world";
+  function applyScope(){
+    var w=$("#intlGrid"), l=$("#localGrid");
+    if(!w||!l) return;
+    w.hidden = SCOPE!=="world";
+    l.hidden = SCOPE!=="local";
+    $$(".sc-btn").forEach(function(b){
+      b.setAttribute("aria-pressed", b.dataset.scope===SCOPE ? "true" : "false");
+    });
+  }
+  document.addEventListener("click", function(e){
+    var b=(e.target&&e.target.closest)?e.target.closest(".sc-btn"):null;
+    if(!b) return;
+    SCOPE=b.dataset.scope||"world";
+    applyScope();
+  });
+
+  function renderLocalGrid(){
+    var box=$("#localGrid"); if(!box) return;
+    var rate=(window.MET&&MET.liveB&&MET.bSell)?+MET.bSell:(db.prices.rate||RATE_DEFAULT);
+    var nm=P_NAMES[db.lang]||P_NAMES.en;
+    var cards=priceKeys().map(function(k){
+      var iqdL=db.prices.products[k]||0;
+      var lT=lPerTonne(k);
+      var iqdT=iqdL*lT, usdT=iqdT/rate;
+      return '<article class="mcard">'+
+        '<div class="k">'+esc(nm[k]||k)+'</div>'+
+        '<div class="v num">'+nf(iqdL,0)+'</div>'+
+        '<div class="u">IQD / '+esc(t("pt_l"))+'</div>'+
+        '<div class="sub"><b class="num">'+nf(iqdT,0)+'</b> IQD / '+esc(t("pt_t"))+' · ≈ <b class="num">$'+nf(usdT,0)+'</b> / '+esc(t("pt_t"))+'</div>'+
+        '<div class="src"><span class="state on">'+esc(t("meta_verified"))+'</span><span>'+esc(db.prices.verified||"")+'</span></div>'+
+      '</article>';
+    }).join("");
+
+    var rows="";
+    [{k:"diesel",g:usdPerTonne(GLOBAL.dieselGal,0.845)},
+     {k:"petrol95",g:usdPerTonne(GLOBAL.petrolGal,0.745)}].forEach(function(p){
+      var loc=(db.prices.products[p.k]||0)*lPerTonne(p.k)/rate;
+      var gap=p.g-loc, pct=p.g?Math.round(Math.abs(gap)/p.g*100):0;
+      rows+='<div class="gaprow"><span>'+esc(nm[p.k]||p.k)+'</span><span>'+
+        'محلي <b class="num">$'+nf(loc,0)+'</b> · عالمي <b class="num">$'+nf(p.g,0)+'</b> · فرق '+
+        (gap>=0?"−":"+")+'<b class="num">'+nf(pct,0)+'%</b></span></div>';
+    });
+
+    box.innerHTML=cards+
+      '<article class="mcard gapcard">'+
+        '<div class="k">الفارق التجاري · Trade gap (USD / '+esc(t("pt_t"))+')</div>'+
+        rows+
+        '<div class="sub" style="margin-top:8px">كلفة الاستيراد العالمية مقابل سعر العراق المحلي، للطن الواحد.</div>'+
+      '</article>';
   }
 
   /* ---------- metals & fx ---------- */
